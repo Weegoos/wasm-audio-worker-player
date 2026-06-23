@@ -1,66 +1,80 @@
-// Импортируем автосгенерированный Emscripten скрипт внутрь Воркера
 importScripts('audio_processor.js');
 
 let wasmModule = null;
+const undoStack = [];
+const redoStack = [];
+const MAX_STACK_SIZE = 10; 
 
-// Ждем инициализации WASM внутри потока Воркера
-Module.onRuntimeInitialized = () => {
+Module.onRuntimeInitialized = function() {
     wasmModule = Module;
-    // Сообщаем главному потоку, что WASM готов к работе в фоне
     postMessage({ type: 'WASM_READY' });
 };
 
-// Слушаем команды от главного UI-потока
+function saveState(currentBuffer) {
+    if (undoStack.length >= MAX_STACK_SIZE) undoStack.shift(); 
+    undoStack.push(new Float32Array(currentBuffer));
+    redoStack.length = 0; 
+}
+
+function getWasmBufferData() {
+    const size = wasmModule.getBufferSize();
+    const ptr = wasmModule.allocateBuffer(size); 
+    return new Float32Array(wasmModule.HEAPF32.buffer, ptr, size);
+}
+
+function updateWasmBufferFromJS(jsArray) {
+    const ptr = wasmModule.allocateBuffer(jsArray.length);
+    wasmModule.HEAPF32.set(jsArray, ptr / 4);
+}
+
 onmessage = function(e) {
+    if (!wasmModule) return;
     const { type, data } = e.data;
 
-    if (!wasmModule) return;
-
     switch(type) {
-        case 'ALLOCATE_AND_LOAD': {
+        case 'ALLOCATE_AND_LOAD':
             wasmModule.clearBuffer();
-            const pointer = wasmModule.allocateBuffer(data.length);
+            undoStack.length = 0;
+            redoStack.length = 0;
+            updateWasmBufferFromJS(data);
+            postMessage({ type: 'BUFFER_UPDATED', buffer: new Float32Array(getWasmBufferData()) });
+            break;
+
+        case 'APPLY_EQ':
+            saveState(getWasmBufferData());
+            wasmModule.applyEQ(data.low, data.mid, data.high, data.sampleRate);
+            postMessage({ type: 'FILTER_APPLIED', buffer: new Float32Array(getWasmBufferData()), canUndo: true, canRedo: false });
+            break;
+
+        case 'CROP_AUDIO':
+            // 1. Выполняем обрезку
+            wasmModule.cropAudio(data.start, data.end);
             
-            // Безопасное получение кучи из контекста воркера
-            const heap = Module.HEAPF32 || wasmModule.HEAPF32 || self.HEAPF32 || globalThis.HEAPF32;
-            if (!heap) {
-                console.error("WASM HEAPF32 не найден в Воркере!");
-                return;
+            // 2. ВАЖНО: получаем НОВЫЙ размер после обрезки
+            const newSize = wasmModule.getBufferSize();
+            const ptr = wasmModule.allocateBuffer(newSize); // Получаем актуальный указатель
+            
+            // 3. Создаем новый массив из обновленной памяти
+            const croppedBuffer = new Float32Array(wasmModule.HEAPF32.buffer, ptr, newSize);
+            
+            // 4. Отправляем копию в основной поток
+            postMessage({ type: 'AUDIO_CROPPED', buffer: new Float32Array(croppedBuffer) });
+            break;
+
+        case 'UNDO':
+            if (undoStack.length > 0) {
+                redoStack.push(new Float32Array(getWasmBufferData()));
+                updateWasmBufferFromJS(undoStack.pop());
+                postMessage({ type: 'HISTORY_CHANGED', buffer: new Float32Array(getWasmBufferData()), canUndo: undoStack.length > 0, canRedo: true });
             }
-            
-            heap.set(data, pointer >> 2);
-            sendBufferBack('BUFFER_UPDATED');
             break;
-        }
 
-        case 'APPLY_BASS': {
-            wasmModule.applyBassFilter(data);
-            sendBufferBack('FILTER_APPLIED');
+        case 'REDO':
+            if (redoStack.length > 0) {
+                undoStack.push(new Float32Array(getWasmBufferData()));
+                updateWasmBufferFromJS(redoStack.pop());
+                postMessage({ type: 'HISTORY_CHANGED', buffer: new Float32Array(getWasmBufferData()), canUndo: true, canRedo: redoStack.length > 0 });
+            }
             break;
-        }
-
-        case 'CROP_AUDIO': {
-            const { start, end } = data;
-            wasmModule.cropAudio(start, end);
-            sendBufferBack('AUDIO_CROPPED');
-            break;
-        }
     }
 };
-
-function sendBufferBack(statusType) {
-    const ptr = wasmModule.getBufferPointer();
-    const size = wasmModule.getBufferSize();
-    
-    const heap = Module.HEAPF32 || wasmModule.HEAPF32 || self.HEAPF32 || globalThis.HEAPF32;
-    
-    // Делаем независимый слепок кучи
-    const audioData = new Float32Array(heap.buffer, ptr, size);
-    const bufferToSend = new Float32Array(audioData);
-
-    // Передаем как Transferable Object (0 мс задержки)
-    postMessage({
-        type: statusType,
-        buffer: bufferToSend
-    }, [bufferToSend.buffer]);
-}

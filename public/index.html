@@ -3,76 +3,65 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WASM Audio Player Core (Optimized + Time)</title>
+    <title>WASM Audio Studio v1.4</title>
     <style>
         :root {
             --bg-color: #121214;
             --card-color: #1a1a1e;
             --primary-color: #00bcd4;
-            --accent-color: #4caf50;
+            --accent-color: #f44336;
+            --success-color: #4caf50;
             --text-color: #ffffff;
         }
         body {
-            background-color: var(--bg-color);
-            color: var(--text-color);
+            background-color: var(--bg-color); color: var(--text-color);
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            margin: 0;
-            padding: 40px;
-            display: flex;
-            justify-content: center;
+            margin: 0; padding: 40px; display: flex; justify-content: center;
         }
         .player-container {
-            background: var(--card-color);
-            padding: 30px;
-            border-radius: 12px;
-            box-shadow: 0 8px 24px rgba(0,0,0,0.5);
-            width: 100%;
-            max-width: 600px;
+            background: var(--card-color); padding: 30px; border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.5); width: 100%; max-width: 620px;
         }
-        h3 { margin-top: 0; color: var(--primary-color); }
-        .controls { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0; align-items: center; }
+        h3 { margin-top: 0; color: var(--primary-color); display: flex; justify-content: space-between; align-items: center; }
+        .controls, .history-controls { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0; align-items: center; }
         button {
-            background: #2a2a30;
-            color: white;
-            border: 1px solid #3a3a42;
-            padding: 10px 20px;
-            border-radius: 6px;
-            cursor: pointer;
-            font-weight: 600;
-            transition: 0.2s;
+            background: #2a2a30; color: white; border: 1px solid #3a3a42;
+            padding: 10px 20px; border-radius: 6px; cursor: pointer; font-weight: 600; transition: 0.2s;
         }
-        button:hover { background: var(--primary-color); color: black; border-color: var(--primary-color); }
+        button:hover:not(:disabled) { background: var(--primary-color); color: black; border-color: var(--primary-color); }
+        button:disabled { opacity: 0.3; cursor: not-allowed; }
+        #cropBtn { background: #3e2723; border-color: #4e342e; }
+        #cropBtn:not(:disabled):hover { background: var(--accent-color); color: white; border-color: var(--accent-color); }
         #downloadBtn { background: #1b5e20; border-color: #2e7d32; }
-        #downloadBtn:hover { background: var(--accent-color); color: white; border-color: var(--accent-color); }
-        canvas {
-            width: 100%;
-            background: #09090b;
-            border-radius: 6px;
-            border: 1px solid #2a2a30;
-        }
-        #waveformCanvas { height: 120px; cursor: pointer; }
+        #downloadBtn:hover { background: var(--success-color); color: white; border-color: var(--success-color); }
+        
+        .eq-container { background: #09090b; padding: 15px; border-radius: 8px; border: 1px solid #2a2a30; margin-top: 15px; }
+        .eq-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px; }
+        
+        canvas { width: 100%; background: #09090b; border-radius: 6px; border: 1px solid #2a2a30; }
+        #waveformCanvas { height: 120px; cursor: crosshair; }
         #spectrogramCanvas { height: 80px; margin-top: 10px; }
-        .slider-group { margin: 15px 0; }
-        label { display: block; margin-bottom: 5px; font-size: 14px; color: #aaa; }
+        label { display: block; margin-bottom: 5px; font-size: 13px; color: #aaa; }
         input[type="range"] { width: 100%; }
         .status-container { display: flex; justify-content: space-between; font-size: 12px; color: #888; margin-top: 5px; }
         .time-display {
-            font-family: 'Courier New', Courier, monospace;
-            font-size: 16px;
-            color: var(--primary-color);
-            font-weight: bold;
-            margin-left: auto;
-            padding: 5px 10px;
-            background: #09090b;
-            border-radius: 4px;
-            border: 1px solid #2a2a30;
+            font-family: 'Courier New', Courier, monospace; font-size: 16px;
+            color: var(--primary-color); font-weight: bold; margin-left: auto;
+            padding: 5px 10px; background: #09090b; border-radius: 4px; border: 1px solid #2a2a30;
         }
+        .hint { font-size: 11px; color: #666; margin-top: 2px; }
     </style>
 </head>
 <body>
 
 <div class="player-container">
-    <h3>WASM Аудио Движок v1.2 (Web Worker)</h3>
+    <h3>
+        <span>WASM Audio Studio v1.4</span>
+        <div style="display: flex; gap: 5px;">
+            <button id="undoBtn" style="padding: 5px 10px; font-size: 12px;" disabled>↩ Отмена</button>
+            <button id="redoBtn" style="padding: 5px 10px; font-size: 12px;" disabled>↪ Повтор</button>
+        </div>
+    </h3>
     
     <input type="file" id="fileInput" accept="audio/*">
     <div class="status-container">
@@ -80,396 +69,333 @@
     </div>
 
     <div style="margin-top: 20px;">
-        <label>Аудиодиаграмма (Waveform):</label>
+        <label>Студийная аудиодиаграмма:</label>
         <canvas id="waveformCanvas" width="600" height="120"></canvas>
+        <div class="hint">Клик — таймлайн | Зажатие мыши — выделение фрагмента для обрезки</div>
+    </div>
+
+    <div class="eq-container">
+        <label style="font-weight: bold; margin-bottom: 10px; color: var(--primary-color);">Параметрический 3-полосный эквалайзер:</label>
+        <div class="eq-grid">
+            <div>
+                <label id="lowLabel">НЧ (Bass): 1.0x</label>
+                <input type="range" class="eq-slider" id="lowSlider" min="0" max="2.5" step="0.1" value="1" disabled>
+            </div>
+            <div>
+                <label id="midLabel">СЧ (Mids): 1.0x</label>
+                <input type="range" class="eq-slider" id="midSlider" min="0" max="2.5" step="0.1" value="1" disabled>
+            </div>
+            <div>
+                <label id="highLabel">ВЧ (Treble): 1.0x</label>
+                <input type="range" class="eq-slider" id="highSlider" min="0" max="2.5" step="0.1" value="1" disabled>
+            </div>
+        </div>
     </div>
 
     <div style="margin-top: 15px;">
-        <label>Спектральный анализ реального времени (FFT):</label>
+        <label>Спектр (FFT):</label>
         <canvas id="spectrogramCanvas" width="600" height="80"></canvas>
     </div>
 
     <div class="controls">
         <button id="playBtn" disabled>Воспроизвести</button>
         <button id="stopBtn" disabled>Стоп</button>
-        <button id="cropBtn" disabled>Оставить первые 10 сек</button>
+        <button id="cropBtn" disabled>Обрезать выбранное</button>
         <button id="downloadBtn" disabled>Скачать WAV</button>
         <div class="time-display" id="timeDisplay">00:00:00 / 00:00:00</div>
-    </div>
-
-    <div class="slider-group">
-        <label id="bassLabel">Уровень НЧ (Басс): 1.0x</label>
-        <input type="range" id="bassSlider" min="0" max="3" step="0.1" value="1" disabled>
     </div>
 </div>
 
 <script>
-    let audioCtx = null;
-    let audioWorker = null; 
-    let currentSource = null;
-    let analyser = null; 
-    let sampleRate = 44100;
+    let audioCtx = null, audioWorker = null, currentSource = null, analyser = null; 
+    let sampleRate = 44100, playbackStartTime = 0, trackDuration = 0, currentOffset = 0, animationFrameId = null;
+    let currentAudioBuffer = null, waveformCache = [];
+    let isSelecting = false, selectionStartPercent = null, selectionEndPercent = null;
+    let totalDragDistance = 0; 
 
-    let playbackStartTime = 0;
-    let playbackDuration = 0;
-    let trackDuration = 0;
-    let currentOffset = 0; 
-    let animationFrameId = null;
-    
-    let currentAudioBuffer = null; 
-    let waveformCache = [];
+    // Глобальные переменные индексов для передачи в WASM
+    let startSampleIdx = null;
+    let endSampleIdx = null;
 
-    const fileInput = document.getElementById('fileInput');
-    const playBtn = document.getElementById('playBtn');
-    const stopBtn = document.getElementById('stopBtn');
-    const cropBtn = document.getElementById('cropBtn');
-    const downloadBtn = document.getElementById('downloadBtn');
-    const bassSlider = document.getElementById('bassSlider');
-    const statusLabel = document.getElementById('statusLabel');
-    const timeDisplay = document.getElementById('timeDisplay');
-    const canvasElement = document.getElementById('waveformCanvas');
-    const specCanvas = document.getElementById('spectrogramCanvas');
-    const specCtx = specCanvas.getContext('2d');
+    const fileInput = document.getElementById('fileInput'), playBtn = document.getElementById('playBtn'), stopBtn = document.getElementById('stopBtn');
+    const cropBtn = document.getElementById('cropBtn'), downloadBtn = document.getElementById('downloadBtn'), statusLabel = document.getElementById('statusLabel');
+    const timeDisplay = document.getElementById('timeDisplay'), canvasElement = document.getElementById('waveformCanvas'), specCanvas = document.getElementById('spectrogramCanvas');
+    const specCtx = specCanvas.getContext('2d'), undoBtn = document.getElementById('undoBtn'), redoBtn = document.getElementById('redoBtn');
 
-    // Функция форматирования времени в ЧЧ:ММ:СС
     function formatTime(seconds) {
         if (isNaN(seconds) || seconds < 0) return "00:00:00";
-        const hrs = Math.floor(seconds / 3600);
-        const mins = Math.floor((seconds % 3600) / 60);
-        const secs = Math.floor(seconds % 60);
-        
-        return [
-            hrs.toString().padStart(2, '0'),
-            mins.toString().padStart(2, '0'),
-            secs.toString().padStart(2, '0')
-        ].join(':');
+        const hrs = Math.floor(seconds / 3600), mins = Math.floor((seconds % 3600) / 60), secs = Math.floor(seconds % 60);
+        return [hrs.toString().padStart(2, '0'), mins.toString().padStart(2, '0'), secs.toString().padStart(2, '0')].join(':');
     }
 
-    function updateTimeUI(current, total) {
-        timeDisplay.innerText = `${formatTime(current)} / ${formatTime(total)}`;
-    }
+    function updateTimeUI(current, total) { timeDisplay.innerText = `${formatTime(current)} / ${formatTime(total)}`; }
 
-    // Запуск Web Worker
     audioWorker = new Worker('audio.worker.js');
 
     audioWorker.onmessage = function(e) {
-        const { type, buffer } = e.data;
+        const { type, buffer, canUndo, canRedo } = e.data;
 
         switch(type) {
             case 'WASM_READY':
-                statusLabel.innerText = "Воркер и WASM готовы. Выберите файл.";
+                statusLabel.innerText = "Студия готова. Загрузите аудиофайл.";
                 break;
                 
             case 'BUFFER_UPDATED':
                 currentAudioBuffer = buffer;
-                generateWaveformCache(); 
-                statusLabel.innerText = "Файл загружен и кэширован.";
-                updateTimeUI(0, trackDuration);
-                enableControls();
-                stopAudioTracks(true);
+                resetSelection(); generateWaveformCache(); stopAudioTracks(true);
+                statusLabel.innerText = "Файл загружен."; enableControls();
                 break;
 
             case 'FILTER_APPLIED':
                 currentAudioBuffer = buffer;
-                generateWaveformCache(); 
-                drawWaveform(currentOffset);
-                statusLabel.innerText = "Фильтр применен в фоне.";
-                if (currentSource) {
-                    playAudioFrom(currentOffset);
-                }
+                generateWaveformCache(); drawWaveform(currentOffset);
+                statusLabel.innerText = "Эквалайзер применен.";
+                undoBtn.disabled = !canUndo;
+                redoBtn.disabled = !canRedo;
+                if (currentSource) playAudioFrom(currentOffset);
                 break;
 
             case 'AUDIO_CROPPED':
                 currentAudioBuffer = buffer;
-                stopAudioTracks(true);
-                generateWaveformCache(); 
-                drawWaveform(0);
-                updateTimeUI(0, trackDuration);
-                statusLabel.innerText = "Аудио обрезано.";
+                stopAudioTracks(true); resetSelection(); generateWaveformCache(); drawWaveform(0);
+                statusLabel.innerText = "Фрагмент обрезан."; 
+                undoBtn.disabled = false;
+                redoBtn.disabled = true;
+                break;
+
+            case 'HISTORY_CHANGED':
+                currentAudioBuffer = buffer;
+                stopAudioTracks(true); resetSelection(); generateWaveformCache(); drawWaveform(0);
+                statusLabel.innerText = "История восстановлена.";
+                undoBtn.disabled = !canUndo;
+                redoBtn.disabled = !canRedo;
                 break;
         }
     };
 
     fileInput.addEventListener('change', async (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-
+        const file = e.target.files[0]; if (!file) return;
         statusLabel.innerText = "Декодирование аудио...";
-        
         if (!audioCtx) {
             audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            analyser = audioCtx.createAnalyser();
-            analyser.fftSize = 256;
+            analyser = audioCtx.createAnalyser(); analyser.fftSize = 256;
         }
-
         const arrayBuffer = await file.arrayBuffer();
-        
         try {
             const decodedData = await audioCtx.decodeAudioData(arrayBuffer);
             sampleRate = decodedData.sampleRate;
-            const channelData = decodedData.getChannelData(0); 
-
-            statusLabel.innerText = "Передача данных в Web Worker...";
-            
-            audioWorker.postMessage({
-                type: 'ALLOCATE_AND_LOAD',
-                data: channelData
-            });
-
-        } catch (err) {
-            statusLabel.innerText = "Ошибка декодирования файла.";
-            console.error(err);
-        }
+            audioWorker.postMessage({ type: 'ALLOCATE_AND_LOAD', data: decodedData.getChannelData(0) });
+        } catch (err) { statusLabel.innerText = "Ошибка декодирования."; }
     });
 
     function generateWaveformCache() {
         if (!currentAudioBuffer) return;
-        
-        const size = currentAudioBuffer.length;
-        const step = Math.ceil(size / canvasElement.width);
-        
-        waveformCache = [];
-        trackDuration = size / sampleRate;
-
+        const size = currentAudioBuffer.length, step = Math.ceil(size / canvasElement.width);
+        waveformCache = []; trackDuration = size / sampleRate;
         for (let i = 0; i < canvasElement.width; i++) {
-            let min = 1.0;
-            let max = -1.0;
-            
+            let min = 1.0, max = -1.0;
             for (let j = 0; j < step; j++) {
-                const idx = (i * step) + j;
-                if (idx >= size) break;
-                const val = currentAudioBuffer[idx];
-                if (val < min) min = val;
-                if (val > max) max = val;
+                const idx = (i * step) + j; if (idx >= size) break;
+                if (currentAudioBuffer[idx] < min) min = currentAudioBuffer[idx];
+                if (currentAudioBuffer[idx] > max) max = currentAudioBuffer[idx];
             }
-            
             waveformCache.push({ min, max });
         }
+        drawWaveform(currentOffset);
+        updateTimeUI(currentOffset, trackDuration);
     }
 
     function drawWaveform(currentTime = 0) {
         if (waveformCache.length === 0) return;
-        
-        const ctx = canvasElement.getContext('2d');
-        const middle = canvasElement.height / 2;
-
+        const ctx = canvasElement.getContext('2d'), middle = canvasElement.height / 2;
         ctx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+        let startPx = null, endPx = null;
+        if (selectionStartPercent !== null && selectionEndPercent !== null) {
+            startPx = Math.min(selectionStartPercent * canvasElement.width, selectionEndPercent * canvasElement.width);
+            endPx = Math.max(selectionStartPercent * canvasElement.width, selectionEndPercent * canvasElement.width);
+        }
 
         for (let i = 0; i < waveformCache.length; i++) {
             const { min, max } = waveformCache[i];
-            
-            const y1 = (1 + min) * middle;
-            const y2 = (1 + max) * middle;
-
-            const currentPixelTime = (i / waveformCache.length) * trackDuration;
-            
-            if (currentPixelTime < currentTime) {
-                ctx.fillStyle = '#00e5ff'; 
-            } else {
-                ctx.fillStyle = '#005b66'; 
-            }
+            const y1 = (1 + min) * middle, y2 = (1 + max) * middle;
+            if (startPx !== null && i >= startPx && i <= endPx) ctx.fillStyle = '#ff9800';
+            else if ((i / waveformCache.length) * trackDuration < currentTime) ctx.fillStyle = '#00e5ff';
+            else ctx.fillStyle = '#005b66';
             ctx.fillRect(i, y1, 1, Math.max(1, y2 - y1));
         }
 
-        if (trackDuration > 0 && currentTime > 0 && currentTime <= trackDuration) {
-            const cursorX = (currentTime / trackDuration) * canvasElement.width;
-            ctx.fillStyle = '#ff5722'; 
-            ctx.fillRect(cursorX, 0, 2, canvasElement.height);
+        if (trackDuration > 0 && currentTime > 0) {
+            ctx.fillStyle = '#ff5722'; ctx.fillRect((currentTime / trackDuration) * canvasElement.width, 0, 2, canvasElement.height);
         }
     }
 
     function drawSpectrogram() {
-        if (!currentSource || audioCtx.state === 'suspended') {
-            specCtx.clearRect(0, 0, specCanvas.width, specCanvas.height);
-            return;
-        }
-
-        const bufferLength = analyser.frequencyBinCount;
-        const dataArray = new Uint8Array(bufferLength);
+        if (!currentSource || audioCtx.state === 'suspended') return;
+        const bufferLength = analyser.frequencyBinCount, dataArray = new Uint8Array(bufferLength);
         analyser.getByteFrequencyData(dataArray);
-
         specCtx.clearRect(0, 0, specCanvas.width, specCanvas.height);
-
         const barWidth = (specCanvas.width / bufferLength) * 1.5;
-        let barHeight;
         let x = 0;
-
         for (let i = 0; i < bufferLength; i++) {
-            barHeight = dataArray[i] / 2;
-
+            let barHeight = dataArray[i] / 2;
             let gradient = specCtx.createLinearGradient(0, specCanvas.height, 0, specCanvas.height - barHeight);
-            gradient.addColorStop(0, '#673ab7');
-            gradient.addColorStop(0.5, '#00bcd4');
-            gradient.addColorStop(1, '#ff5722');
-
-            specCtx.fillStyle = gradient;
-            specCtx.fillRect(x, specCanvas.height - barHeight, barWidth - 1, barHeight);
-
+            gradient.addColorStop(0, '#673ab7'); gradient.addColorStop(0.5, '#00bcd4'); gradient.addColorStop(1, '#ff5722');
+            specCtx.fillStyle = gradient; specCtx.fillRect(x, specCanvas.height - barHeight, barWidth - 1, barHeight);
             x += barWidth;
         }
     }
 
     function playAudioFrom(offset = 0) {
         if (!currentAudioBuffer) return;
-
-        if (currentSource) {
-            try { currentSource.stop(); } catch(e) {}
-            currentSource = null;
-        }
-
-        const size = currentAudioBuffer.length;
-        trackDuration = size / sampleRate;
-
-        if (offset < 0) offset = 0;
-        if (offset > trackDuration) offset = trackDuration;
-
-        currentOffset = offset;
-
-        const playBuffer = audioCtx.createBuffer(1, size, sampleRate);
+        if (currentSource) { try { currentSource.stop(); } catch(e) {} }
+        
+        currentOffset = Math.max(0, Math.min(offset, trackDuration));
+        const playBuffer = audioCtx.createBuffer(1, currentAudioBuffer.length, sampleRate);
         playBuffer.getChannelData(0).set(currentAudioBuffer);
 
-        currentSource = audioCtx.createBufferSource();
-        currentSource.buffer = playBuffer;
-        
-        currentSource.connect(analyser);
-        analyser.connect(audioCtx.destination);
+        currentSource = audioCtx.createBufferSource(); currentSource.buffer = playBuffer;
+        currentSource.connect(analyser); analyser.connect(audioCtx.destination);
         
         playbackStartTime = audioCtx.currentTime - currentOffset;
-        playbackDuration = trackDuration;
-
-        currentSource.start(0, currentOffset);
-        statusLabel.innerText = "Воспроизведение...";
-        
+        currentSource.start(0, currentOffset); statusLabel.innerText = "Воспроизведение...";
         updatePlayerLoop();
     }
 
     function updatePlayerLoop() {
         if (!currentSource || audioCtx.state === 'suspended') return;
-
         const elapsed = audioCtx.currentTime - playbackStartTime;
-        
-        if (elapsed <= playbackDuration) {
-            currentOffset = elapsed; 
-            drawWaveform(elapsed);
-            drawSpectrogram(); 
-            updateTimeUI(elapsed, trackDuration); // Обновляем цифры времени на экране
+        if (elapsed <= trackDuration) {
+            currentOffset = elapsed; drawWaveform(elapsed); drawSpectrogram(); updateTimeUI(elapsed, trackDuration);
             animationFrameId = requestAnimationFrame(updatePlayerLoop);
-        } else {
-            statusLabel.innerText = "Воспроизведение завершено.";
-            stopAudioTracks(true);
-        }
+        } else { statusLabel.innerText = "Готово."; stopAudioTracks(true); }
     }
 
     function stopAudioTracks(resetCanvas = true) {
-        if (animationFrameId) {
-            cancelAnimationFrame(animationFrameId);
-            animationFrameId = null;
-        }
-        if (currentSource) {
-            try { currentSource.stop(); } catch(e) {}
-            currentSource = null;
-        }
-        if (resetCanvas) {
-            currentOffset = 0;
-            drawWaveform(0);
-            updateTimeUI(0, trackDuration); // Сбрасываем на нули
-            specCtx.clearRect(0, 0, specCanvas.width, specCanvas.height);
-        }
+        if (animationFrameId) cancelAnimationFrame(animationFrameId);
+        if (currentSource) { try { currentSource.stop(); } catch(e) {} currentSource = null; }
+        if (resetCanvas) { currentOffset = 0; drawWaveform(0); updateTimeUI(0, trackDuration); specCtx.clearRect(0, 0, specCanvas.width, specCanvas.height); }
+    }
+
+    function resetSelection() { 
+        selectionStartPercent = null; 
+        selectionEndPercent = null; 
+        startSampleIdx = null;
+        endSampleIdx = null;
+        cropBtn.innerText = "Обрезать выбранное"; 
+        cropBtn.disabled = true; 
     }
 
     function enableControls() {
-        playBtn.disabled = false;
-        stopBtn.disabled = false;
-        cropBtn.disabled = false;
-        downloadBtn.disabled = false;
-        bassSlider.disabled = false;
+        playBtn.disabled = false; stopBtn.disabled = false; downloadBtn.disabled = false;
+        document.querySelectorAll('.eq-slider').forEach(s => s.disabled = false);
     }
 
-    playBtn.addEventListener('click', () => {
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-        playAudioFrom(currentOffset);
+    canvasElement.addEventListener('mousedown', (e) => {
+        if (!currentAudioBuffer) return; 
+        isSelecting = true;
+        totalDragDistance = 0; 
+        
+        const rect = canvasElement.getBoundingClientRect();
+        selectionStartPercent = (e.clientX - rect.left) / rect.width;
+        selectionEndPercent = selectionStartPercent; 
+        drawWaveform(currentOffset);
     });
 
-    stopBtn.addEventListener('click', () => {
-        stopAudioTracks(true);
-        statusLabel.innerText = "Воспроизведение остановлено.";
+    canvasElement.addEventListener('mousemove', (e) => {
+        if (!isSelecting) return;
+        const rect = canvasElement.getBoundingClientRect();
+        const currentXPercent = Math.max(0, Math.min((e.clientX - rect.left) / rect.width, 1));
+        
+        totalDragDistance += Math.abs(currentXPercent - selectionEndPercent) * canvasElement.width;
+        selectionEndPercent = currentXPercent;
+        
+        const diff = Math.abs(selectionEndPercent - selectionStartPercent) * trackDuration;
+        
+        if (diff > 0.1) { 
+            cropBtn.innerText = `Обрезать (${diff.toFixed(1)} сек)`; 
+            cropBtn.disabled = false; 
+        }
+        drawWaveform(currentOffset);
     });
 
-    canvasElement.addEventListener('click', (e) => {
-        if (!currentAudioBuffer || playBtn.disabled) return; 
-        if (audioCtx.state === 'suspended') audioCtx.resume();
+    window.addEventListener('mouseup', (e) => {
+        if (!isSelecting) return; 
+        isSelecting = false; 
 
         const rect = canvasElement.getBoundingClientRect();
-        const clickX = e.clientX - rect.left;
-        const widthPercent = clickX / rect.width;
 
-        const targetSeconds = widthPercent * trackDuration;
-        playAudioFrom(targetSeconds);
+        // Проверяем, был ли это короткий клик (< 4 пикселей сдвига мыши)
+        if (totalDragDistance < 4) {
+            if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+                resetSelection();
+                const currentClickPercent = (e.clientX - rect.left) / rect.width;
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                playAudioFrom(Math.max(0, Math.min(currentClickPercent * trackDuration, trackDuration)));
+            }
+        } else {
+            // Если это было протягивание — ФИКСИРУЕМ индексы для C++ обрезки
+            const p1 = Math.min(selectionStartPercent, selectionEndPercent);
+            const p2 = Math.max(selectionStartPercent, selectionEndPercent);
+            startSampleIdx = Math.floor(p1 * currentAudioBuffer.length);
+            endSampleIdx = Math.floor(p2 * currentAudioBuffer.length);
+            
+            const diff = ((endSampleIdx - startSampleIdx) / sampleRate);
+            cropBtn.innerText = `Обрезать (${diff.toFixed(1)} сек)`; 
+            cropBtn.disabled = false;
+        }
     });
 
+    playBtn.addEventListener('click', () => { if (audioCtx.state === 'suspended') audioCtx.resume(); playAudioFrom(currentOffset); });
+    stopBtn.addEventListener('click', () => stopAudioTracks(true));
+    
+    undoBtn.addEventListener('click', () => audioWorker.postMessage({ type: 'UNDO' }));
+    redoBtn.addEventListener('click', () => audioWorker.postMessage({ type: 'REDO' }));
+
+    // В index.html
     cropBtn.addEventListener('click', () => {
-        statusLabel.innerText = "Обрезка в фоне...";
-        const samplesToKeep = 10 * sampleRate;
-        audioWorker.postMessage({
-            type: 'CROP_AUDIO',
-            data: { start: 0, end: samplesToKeep }
+        // Убедитесь, что startSampleIdx и endSampleIdx - это целые числа
+        if (startSampleIdx !== null && endSampleIdx !== null) {
+            audioWorker.postMessage({ 
+                type: 'CROP_AUDIO', 
+                data: { start: Math.floor(startSampleIdx), end: Math.floor(endSampleIdx) } 
+            });
+        }
+    });
+
+    document.querySelectorAll('.eq-slider').forEach(slider => {
+        slider.addEventListener('change', () => {
+            const low = parseFloat(document.getElementById('lowSlider').value);
+            const mid = parseFloat(document.getElementById('midSlider').value);
+            const high = parseFloat(document.getElementById('highSlider').value);
+            
+            document.getElementById('lowLabel').innerText = `НЧ (Bass): ${low.toFixed(1)}x`;
+            document.getElementById('midLabel').innerText = `СЧ (Mids): ${mid.toFixed(1)}x`;
+            document.getElementById('highLabel').innerText = `ВЧ (Treble): ${high.toFixed(1)}x`;
+
+            statusLabel.innerText = "Расчет EQ в фоне...";
+            audioWorker.postMessage({ type: 'APPLY_EQ', data: { low, mid, high, sampleRate } });
         });
     });
 
-    bassSlider.addEventListener('change', (e) => {
-        const val = parseFloat(e.target.value);
-        document.getElementById('bassLabel').innerText = `Уровень НЧ (Басс): ${val.toFixed(1)}x`;
-        statusLabel.innerText = "Фильтрация в фоне...";
-        audioWorker.postMessage({ type: 'APPLY_BASS', data: val });
-    });
-
     downloadBtn.addEventListener('click', () => {
-        if (!currentAudioBuffer) return;
-        statusLabel.innerText = "Формирование WAV...";
-        
-        const wavBlob = bufferToWav(currentAudioBuffer, sampleRate);
-        const url = URL.createObjectURL(wavBlob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `wasm_worker_processed_${Date.now()}.wav`;
-        link.click();
-        
-        URL.revokeObjectURL(url);
-        statusLabel.innerText = "Файл сохранен!";
+        const blob = bufferToWav(currentAudioBuffer, sampleRate);
+        const url = URL.createObjectURL(blob); const link = document.createElement('a');
+        link.href = url; link.download = `studio_processed_${Date.now()}.wav`; link.click();
     });
 
     function bufferToWav(buffer, sRate) {
-        const bufferLength = buffer.length;
-        const wavArrayBuffer = new ArrayBuffer(44 + bufferLength * 2);
-        const view = new DataView(wavArrayBuffer);
-
-        writeString(view, 0, 'RIFF');
-        view.setUint32(4, 36 + bufferLength * 2, true);
-        writeString(view, 8, 'WAVE');
-        writeString(view, 12, 'fmt ');
-        view.setUint32(16, 16, true);
-        view.setUint16(20, 1, true);
-        view.setUint16(22, 1, true);
-        view.setUint32(24, sRate, true);
-        view.setUint32(28, sRate * 2, true);
-        view.setUint16(32, 2, true);
-        view.setUint16(34, 16, true);
-        writeString(view, 36, 'data');
-        view.setUint32(40, bufferLength * 2, true);
-
-        let offset = 44;
-        for (let i = 0; i < bufferLength; i++, offset += 2) {
+        const bufLen = buffer.length, wavArr = new ArrayBuffer(44 + bufLen * 2), view = new DataView(wavArr);
+        const str = (v, o, s) => { for (let i=0; i<s.length; i++) v.setUint8(o+i, s.charCodeAt(i)); };
+        str(view, 0, 'RIFF'); view.setUint32(4, 36 + bufLen * 2, true); str(view, 8, 'WAVE'); str(view, 12, 'fmt ');
+        view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, sRate, true);
+        view.setUint32(28, sRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); str(view, 36, 'data');
+        view.setUint32(40, bufLen * 2, true);
+        for (let i = 0; i < bufLen; i++) {
             let s = Math.max(-1, Math.min(1, buffer[i]));
-            view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+            view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
         }
-
         return new Blob([view], { type: 'audio/wav' });
-    }
-
-    function writeString(view, offset, string) {
-        for (let i = 0; i < string.length; i++) {
-            view.setUint8(offset + i, string.charCodeAt(i));
-        }
     }
 </script>
 
