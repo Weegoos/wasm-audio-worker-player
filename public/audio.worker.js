@@ -19,7 +19,8 @@ function saveState(currentBuffer) {
 function getWasmBufferData() {
     const size = wasmModule.getBufferSize();
     const ptr = wasmModule.allocateBuffer(size); 
-    return new Float32Array(wasmModule.HEAPF32.buffer, ptr, size);
+    // Возвращаем копию, чтобы избежать проблем с изменением памяти
+    return new Float32Array(wasmModule.HEAPF32.buffer, ptr, size).slice();
 }
 
 function updateWasmBufferFromJS(jsArray) {
@@ -37,43 +38,56 @@ onmessage = function(e) {
             undoStack.length = 0;
             redoStack.length = 0;
             updateWasmBufferFromJS(data);
-            postMessage({ type: 'BUFFER_UPDATED', buffer: new Float32Array(getWasmBufferData()) });
+            postMessage({ type: 'BUFFER_UPDATED', buffer: getWasmBufferData() });
             break;
 
         case 'APPLY_EQ':
             saveState(getWasmBufferData());
             wasmModule.applyEQ(data.low, data.mid, data.high, data.sampleRate);
-            postMessage({ type: 'FILTER_APPLIED', buffer: new Float32Array(getWasmBufferData()), canUndo: true, canRedo: false });
+            postMessage({ type: 'FILTER_APPLIED', buffer: getWasmBufferData(), canUndo: true, canRedo: false });
             break;
 
         case 'CROP_AUDIO':
-            // 1. Выполняем обрезку
+            // 1. Сохраняем состояние ПЕРЕД обрезкой для возможности Undo
+            saveState(getWasmBufferData());
+            
+            // 2. Выполняем обрезку
             wasmModule.cropAudio(data.start, data.end);
             
-            // 2. ВАЖНО: получаем НОВЫЙ размер после обрезки
-            const newSize = wasmModule.getBufferSize();
-            const ptr = wasmModule.allocateBuffer(newSize); // Получаем актуальный указатель
-            
-            // 3. Создаем новый массив из обновленной памяти
-            const croppedBuffer = new Float32Array(wasmModule.HEAPF32.buffer, ptr, newSize);
-            
-            // 4. Отправляем копию в основной поток
-            postMessage({ type: 'AUDIO_CROPPED', buffer: new Float32Array(croppedBuffer) });
+            // 3. Отправляем обновленный буфер
+            postMessage({ type: 'AUDIO_CROPPED', buffer: getWasmBufferData() });
             break;
 
         case 'UNDO':
             if (undoStack.length > 0) {
-                redoStack.push(new Float32Array(getWasmBufferData()));
-                updateWasmBufferFromJS(undoStack.pop());
-                postMessage({ type: 'HISTORY_CHANGED', buffer: new Float32Array(getWasmBufferData()), canUndo: undoStack.length > 0, canRedo: true });
+                // Сохраняем текущее в Redo перед тем, как откатиться
+                redoStack.push(getWasmBufferData());
+                
+                const previousState = undoStack.pop();
+                updateWasmBufferFromJS(previousState);
+
+                postMessage({ 
+                    type: 'HISTORY_CHANGED', 
+                    buffer: getWasmBufferData(), 
+                    canUndo: undoStack.length > 0, 
+                    canRedo: true 
+                });
             }
             break;
 
         case 'REDO':
             if (redoStack.length > 0) {
-                undoStack.push(new Float32Array(getWasmBufferData()));
-                updateWasmBufferFromJS(redoStack.pop());
-                postMessage({ type: 'HISTORY_CHANGED', buffer: new Float32Array(getWasmBufferData()), canUndo: true, canRedo: redoStack.length > 0 });
+                undoStack.push(getWasmBufferData());
+                
+                const nextState = redoStack.pop();
+                updateWasmBufferFromJS(nextState);
+                
+                postMessage({ 
+                    type: 'HISTORY_CHANGED', 
+                    buffer: getWasmBufferData(), 
+                    canUndo: true, 
+                    canRedo: redoStack.length > 0 
+                });
             }
             break;
     }
